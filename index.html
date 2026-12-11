@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Arapça Tercüman</title>
+<meta name="description" content="Arapça metni harekeli yazıp Türkçeye çeviren yapay zeka destekli tercüme aracı. Metin kısa parçalara bölünür; her parçada harekeli Arapça, altında Türkçe çeviri, isteğe bağlı kelime kelime anlam ve zor ya da muasır kelimelerin sözlüğü gösterilir.">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="theme-color" content="#0f6b5c">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#faf8f3;--card:#fff;--ink:#1f2328;--mute:#6b7280;--accent:#0f6b5c;--line:#e5e1d6;--chip:#f1efe7;--gl:#fff7e0;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#15181a;--card:#1e2224;--ink:#e8e6e1;--mute:#9aa0a6;--accent:#4fc3a8;--line:#33393c;--chip:#2a2f32;--gl:#2b2820}}
+:root[data-theme="dark"]{--bg:#15181a;--card:#1e2224;--ink:#e8e6e1;--mute:#9aa0a6;--accent:#4fc3a8;--line:#33393c;--chip:#2a2f32;--gl:#2b2820}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:720px;margin:0 auto;padding:16px}
+h1{font-size:1.3rem;margin:4px 0 12px}
+textarea{width:100%;min-height:130px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);font:1.25rem/1.9 "Geeza Pro","Noto Naskh Arabic","Traditional Arabic","Amiri",serif;resize:vertical}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:10px 0}
+button{background:var(--accent);color:#fff;border:0;border-radius:10px;padding:10px 18px;font-size:1rem;cursor:pointer}
+button.sec{background:var(--chip);color:var(--ink)}
+button:disabled{opacity:.5}
+label{font-size:.9rem;color:var(--mute);display:flex;gap:6px;align-items:center}
+.seg{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin:12px 0}
+.ar{direction:rtl;text-align:right;font:1.6rem/2.3 "Geeza Pro","Noto Naskh Arabic","Traditional Arabic","Amiri",serif}
+.tr{margin-top:6px;padding-top:8px;border-top:1px dashed var(--line);font-size:1.05rem}
+.words{display:flex;flex-wrap:wrap;gap:6px;direction:rtl;margin-top:10px}
+.w{background:var(--chip);border-radius:8px;padding:4px 8px;text-align:center;direction:ltr}
+.w b{display:block;direction:rtl;font:1.2rem/1.8 "Geeza Pro","Noto Naskh Arabic","Amiri",serif;font-weight:400}
+.w span{font-size:.8rem;color:var(--mute)}
+.gl{margin-top:10px;background:var(--gl);border-radius:10px;padding:8px 10px;font-size:.92rem}
+.gl h4{margin:0 0 4px;font-size:.8rem;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}
+.gl div{display:flex;gap:8px;padding:2px 0}
+.gl .k{font:1.1rem "Geeza Pro","Noto Naskh Arabic","Amiri",serif;direction:rtl;min-width:70px}
+.err{color:#c0392b;margin:8px 0}
+.hide-words .words{display:none}
+.hide-gl .gl{display:none}
+.note{color:var(--mute);font-size:.85rem}
+</style>
+</head>
+<body>
+<main>
+<h1>Arapça Tercüman</h1>
+<div id="set" class="seg" style="margin-top:0"><div class="note" style="margin-bottom:8px">Anthropic API anahtarınızı girin (console.anthropic.com). Anahtar yalnızca bu cihazda saklanır; kullandıkça kendi hesabınızdan ücretlenir.</div>
+<div class="row" style="margin:0"><input id="key" type="password" placeholder="sk-ant-…" style="flex:1;min-width:0;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)"><button id="savek">Kaydet</button></div></div>
+<textarea id="src" dir="rtl" placeholder="Arapça metni buraya yapıştırın…"></textarea>
+<div class="row">
+<button id="go">Çevir</button>
+<button id="clr" class="sec">Temizle</button>
+<button id="chk" class="sec">⚙︎</button>
+<label><input type="checkbox" id="cw" checked> Kelime kelime</label>
+<label><input type="checkbox" id="cg" checked> Zor kelimeler</label>
+</div>
+<div id="status" class="note"></div>
+<div id="err" class="err"></div>
+<div id="out"></div>
+</main>
+<script>
+(function(){
+var out=document.getElementById('out'),st=document.getElementById('status'),er=document.getElementById('err'),go=document.getElementById('go');
+var busy=false,ctrl=null,KEY='',MODEL='claude-sonnet-5-5';
+var ki=document.getElementById('key');
+try{KEY=localStorage.getItem('akey')||'';}catch(e){}
+ki.value=KEY;
+function showSet(){document.getElementById('set').style.display=KEY?'none':'block';}
+showSet();
+document.getElementById('savek').onclick=function(){KEY=ki.value.trim();try{localStorage.setItem('akey',KEY);}catch(e){}showSet();};
+document.getElementById('chk').onclick=function(){document.getElementById('set').style.display='block';};
+async function ask(prompt,signal){
+ var res=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',signal:signal,
+  headers:{'content-type':'application/json','x-api-key':KEY,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
+  body:JSON.stringify({model:MODEL,max_tokens:4096,messages:[{role:'user',content:prompt}]})});
+ if(res.status===401)throw {message:'API anahtarı geçersiz. Ayarlardan kontrol edin.'};
+ if(res.status===429)throw {message:'Çok sık istek yapıldı, biraz bekleyin.'};
+ if(!res.ok)throw {message:'Sunucu hatası ('+res.status+').'};
+ var j=await res.json();
+ return {text:(j.content||[]).map(function(c){return c.text||'';}).join('')};
+}
+
+function toggles(){
+ out.classList.toggle('hide-words',!document.getElementById('cw').checked);
+ out.classList.toggle('hide-gl',!document.getElementById('cg').checked);
+}
+document.getElementById('cw').onchange=toggles;
+document.getElementById('cg').onchange=toggles;
+document.getElementById('clr').onclick=function(){if(ctrl)ctrl.abort();document.getElementById('src').value='';out.textContent='';er.textContent='';st.textContent='';};
+
+function chunks(t){
+ var parts=t.replace(/\r/g,'').split(/(?<=[.!?؟۔:\n])\s*/).filter(function(x){return x.trim();});
+ var res=[],cur='';
+ parts.forEach(function(p){
+  if((cur+' '+p).length>350&&cur){res.push(cur);cur=p;}else{cur=cur?cur+' '+p:p;}
+ });
+ if(cur)res.push(cur);
+ return res;
+}
+
+var SYS='Sen uzman bir Arapça-Türkçe tercümansın. Verilen Arapça metni KISA anlam birimlerine (en fazla yaklaşık 12 kelimelik cümle ya da cümle parçası) böl. Her birim için: "ar": metnin TAM harekeli (tüm harekeler ve şeddeler, i\u02bfrab dahil) hâli; "tr": akıcı, doğru Türkçe tercüme; "words": birimdeki kelimelerin sırayla [{"ar":"harekeli kelime","tr":"bu bağlamdaki Türkçe karşılığı"}]; "glossary": birimdeki kapalı olabilecek, nadir, klasik, terimsel veya muasır (modern) zor kelimeler [{"ar":"harekeli kelime","tr":"Türkçe anlamı ve gerekirse kısa not"}] (yoksa boş dizi). Metni ekleme/çıkarma yapma, yalnızca çevir. SADECE şu biçimde geçerli JSON döndür, başka hiçbir şey yazma: {"segments":[{"ar":"","tr":"","words":[],"glossary":[]}]}';
+
+function el(tag,cls,txt){var e=document.createElement(tag);if(cls)e.className=cls;if(txt!==undefined)e.textContent=txt;return e;}
+
+function render(seg){
+ var d=el('div','seg');
+ d.appendChild(el('div','ar',seg.ar||''));
+ d.appendChild(el('div','tr',seg.tr||''));
+ if(seg.words&&seg.words.length){
+  var w=el('div','words');
+  seg.words.forEach(function(x){var c=el('div','w');c.appendChild(el('b','',x.ar||''));c.appendChild(el('span','',x.tr||''));w.appendChild(c);});
+  d.appendChild(w);
+ }
+ if(seg.glossary&&seg.glossary.length){
+  var g=el('div','gl');g.appendChild(el('h4','','Zor / muasır kelimeler'));
+  seg.glossary.forEach(function(x){var r=el('div');r.appendChild(el('span','k',x.ar||''));r.appendChild(el('span','',x.tr||''));g.appendChild(r);});
+  d.appendChild(g);
+ }
+ out.appendChild(d);
+}
+
+function parse(t){
+ t=t.replace(/```json|```/g,'').trim();
+ var a=t.indexOf('{'),b=t.lastIndexOf('}');
+ return JSON.parse(t.slice(a,b+1));
+}
+
+go.onclick=async function(){
+ var text=document.getElementById('src').value.trim();
+ if(!text||busy)return;
+ if(!KEY){document.getElementById('set').style.display='block';er.textContent='Önce API anahtarınızı kaydedin.';return;}
+ busy=true;go.disabled=true;er.textContent='';out.textContent='';toggles();
+ ctrl=new AbortController();
+ var cs=chunks(text);
+ try{
+  for(var i=0;i<cs.length;i++){
+   st.textContent='Çevriliyor… ('+(i+1)+'/'+cs.length+')';
+   var r=await ask(SYS+'\n\nMetin:\n'+cs[i],ctrl.signal);
+   var data;
+   try{data=parse(r.text);}catch(e){throw {message:'Bir bölüm okunamadı, tekrar deneyin.'};}
+   (data.segments||[]).forEach(render);
+  }
+  st.textContent='Tamamlandı.';
+ }catch(e){
+  if(!(ctrl.signal.aborted))er.textContent=(e&&e.message)||'Bir hata oluştu.';
+  st.textContent='';
+ }
+ busy=false;go.disabled=false;
+};
+})();
+if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').catch(function(){});}
+</script>
+</body>
+</html>
